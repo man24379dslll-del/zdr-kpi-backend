@@ -38,6 +38,36 @@ def test_filter_uploads_for_periods_ignores_unmarked_and_daily():
     assert ids == {"u7-1"}
 
 
+def test_filter_uploads_for_periods_takes_only_latest_upload_per_week():
+    # Повторная загрузка недели (реальный случай: 11-1 и 11-4 ноября 2026)
+    # не должна удваивать её в ведомости — берётся самая поздняя по uploaded_at.
+    uploads = [
+        {"id": "u7-1-new", "period_label": "7-1", "uploaded_at": "2026-07-09T07:29:00+00:00"},
+        {"id": "u7-1-old", "period_label": "7-1", "uploaded_at": "2026-07-05T08:28:00+00:00"},
+        {"id": "u7-2-a", "period_label": "7-2", "uploaded_at": "2026-07-16T08:24:00+00:00"},
+        {"id": "u7-2-b", "period_label": "7-2", "uploaded_at": "2026-07-16T12:12:00+00:00"},
+        {"id": "u7-3", "period_label": "7-3", "uploaded_at": "2026-07-23T06:44:00+00:00"},
+    ]
+    matching = filter_uploads_for_periods(uploads, ["7-1", "7-2"])
+    assert [u["id"] for u in matching] == ["u7-1-new", "u7-2-b"]
+
+
+def test_month_close_counts_reuploaded_week_once():
+    uploads = MONTH_UPLOADS + [{"id": "u8-4-old", "period_label": "8-4", "uploaded_at": "2026-08-30T08:24:00+00:00"}]
+    uploads = [dict(u, uploaded_at=f"2026-08-30T12:12:00+00:00") if u["id"] == "u8-4" else u for u in uploads]
+    ratings = _month_ratings("А. А.", salary_per_week=5000, work_hours_per_week=0)
+    ratings["u8-4-old"] = [{"fio": "А. А.", "supervisor": "С", "status": "Профи", "is_novice": False,
+                            "salary": 4000, "work_hours": 0}]
+    result = build_month_close_payroll(
+        uploads, ratings, {}, month=8, year=2026,
+        markers_by_fio={"А. А.": {"work_month": 3, "weekly_pay": False}}, hours_norm=0,
+    )
+    row = result["rows"][0]
+    assert result["matched_uploads"] == 4
+    assert row["rating_sum"] == 20000  # 4 недели × 5000, старая загрузка 8-4 (4000) не прибавилась
+    assert {w["period_label"]: w["sum"] for w in row["weeks"]}["8-4"] == 5000
+
+
 def test_sort_periods_orders_chronologically_across_months():
     assert sort_periods(["8-2", "7-5", "8-1"]) == ["7-5", "8-1", "8-2"]
 

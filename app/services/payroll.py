@@ -126,9 +126,23 @@ def format_payroll_periods_text(periods: list[str], year: int) -> str:
 
 
 def filter_uploads_for_periods(uploads: list[dict], periods: list[str]) -> list[dict]:
-    """uploads с period_label, входящим в отмеченный набор periods."""
+    """uploads с period_label из отмеченного набора periods — по ОДНОЙ на
+    неделю: если неделю загружали повторно, берётся самая поздняя загрузка
+    (uploaded_at), как на экранах рейтинга и во внешнем API. Раньше брались
+    все загрузки с меткой — повторная загрузка удваивала неделю в ведомости
+    (реальный случай: 11-1 и 11-4 ноября 2026 загружены дважды, +4,16 млн ₽
+    лишних в закрытии месяца). Без uploaded_at (старые данные/тесты) при
+    равенстве побеждает загрузка, стоящая в списке позже."""
     period_set = set(periods)
-    return [u for u in uploads if (u.get("period_label") or "") in period_set]
+    latest: dict[str, dict] = {}
+    for upload in uploads:
+        label = upload.get("period_label") or ""
+        if label not in period_set:
+            continue
+        current = latest.get(label)
+        if current is None or (upload.get("uploaded_at") or "") >= (current.get("uploaded_at") or ""):
+            latest[label] = upload
+    return [u for u in uploads if latest.get(u.get("period_label") or "") is u]
 
 
 # ============================================================

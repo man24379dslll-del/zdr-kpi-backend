@@ -63,16 +63,36 @@ work_hours для этих групп игнорируется целиком, �
 (INET_SALARY_FACTOR) — то есть к ЗП обычной формулы добавляется надбавка 20%
 целиком, включая часовую ставку. work_hours по-прежнему обязателен (нет — salary None).
 ПП/Увеличители (у них нет часовой ставки) этого правила не касаются.
+
+ИСКЛЮЧЕНИЕ — Сектор №2 (по прямому запросу заказчика 2026-11-30): своя
+фиксированная ставка за час, не зависящая от monthly_base_rate/hours_norm
+(и от того, кто загружает файл): на прямых — 125 ₽/ч, на ЛК — 250 ₽/ч.
+"На ЛК" — "ЛК" отдельным словом в ФИО ("ЗДР ЛК Ремизов А. Г."). Остальная
+формула (бонусы × коэффициент, надбавка Интернета) — как у всех.
 """
 from __future__ import annotations
 
-from app.services.group_naming import PEAKS_GROUP_RE
+import re
+
+from app.services.group_naming import PEAKS_GROUP_RE, SECTOR_2_SUPERVISORS
 from app.services.rating_engine import EmployeeScore
 
 DEFAULT_MONTHLY_BASE_RATE = 40000
 DEFAULT_HOURS_NORM = 160
 INET_SALARY_FACTOR = 1.2
 INET_CHANNEL = "inet"
+
+SECTOR_2_HOURLY_RATE_DIRECT = 125.0
+SECTOR_2_HOURLY_RATE_LK = 250.0
+LK_FIO_RE = re.compile(r"(?:^|\s)ЛК(?=\s|$)")
+
+
+def hourly_rate_for(supervisor: str | None, fio: str | None, default_rate: float) -> float:
+    """Ставка за час сотрудника: Сектор №2 — 125 ₽/ч на прямых и 250 ₽/ч на
+    ЛК (см. докстринг модуля), все остальные — default_rate из формы."""
+    if supervisor not in SECTOR_2_SUPERVISORS:
+        return default_rate
+    return SECTOR_2_HOURLY_RATE_LK if LK_FIO_RE.search(fio or "") else SECTOR_2_HOURLY_RATE_DIRECT
 
 
 def _resolve_coefficient(r: EmployeeScore, prev_coefficient_by_fio: dict[str, float]) -> float:
@@ -118,7 +138,7 @@ def assign_salary(
         if work_hours is None:
             r.salary = None
             continue
-        week_base = hourly_rate * work_hours
+        week_base = hourly_rate_for(supervisor, r.fio, hourly_rate) * work_hours
         r.salary = week_base + (bonus075 + bonus2) * coefficient
         if r.raw.get("channel") == INET_CHANNEL:
             r.salary *= INET_SALARY_FACTOR

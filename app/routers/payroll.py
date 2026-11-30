@@ -18,6 +18,7 @@ from app.services.payroll import (
     DEFAULT_OVERTIME_RATE,
     build_half_payroll,
     build_month_close_payroll,
+    filter_uploads_for_periods,
     half_payroll_periods,
     is_weekly_period_label,
     make_periods_key,
@@ -72,11 +73,11 @@ async def _load_markers(client) -> dict[str, dict]:
 
 async def _load_uploads_and_ratings(client, periods: list[str]):
     """Общая часть для /payroll/half и /payroll/close: находит загрузки,
-    чьи period_label входят в periods, и подтягивает их
+    чьи period_label входят в periods (по одной, самой поздней, на неделю —
+    см. filter_uploads_for_periods), и подтягивает их
     kpi_ratings/payroll_penalties."""
-    all_uploads = await client.get("kpi_uploads", params={"select": "id,period_label"})
-    period_set = set(periods)
-    matching_uploads = [u for u in all_uploads if (u.get("period_label") or "") in period_set]
+    all_uploads = await client.get("kpi_uploads", params={"select": "id,period_label,uploaded_at"})
+    matching_uploads = filter_uploads_for_periods(all_uploads, periods)
 
     ratings_by_upload_id: dict[str, list[dict]] = {}
     penalties_by_upload_id: dict[str, dict[str, float]] = {}
