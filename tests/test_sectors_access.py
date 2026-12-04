@@ -160,15 +160,26 @@ def test_is_sector2_head_requires_all_groups():
     assert _user("supervisor", SECTOR2_LIST).is_sector2_head is True
 
 
-def test_sector3_has_five_groups_including_newly_added():
-    assert len(SECTOR_3_SUPERVISORS) == 5
-    for name in ("Супервайзер Конакова Алиса Дмитриевна", "Супервайзер Ерохина Эльвира Евгеньевна"):
+def test_sector3_has_six_groups_including_newly_added():
+    assert len(SECTOR_3_SUPERVISORS) == 6
+    for name in (
+        "Супервайзер Конакова Алиса Дмитриевна",
+        "Супервайзер Ерохина Эльвира Евгеньевна",
+        "Супервайзер - Григорьян Дарья Сергеевна",
+    ):
         assert name in SECTOR_3_SUPERVISORS
         assert name not in SECTOR_2_SUPERVISORS
 
 
-def test_is_sector3_head_requires_all_five_groups():
-    old_three = [s for s in SECTOR3_LIST if " - " in s]
+SECTOR3_BEFORE_GRIGORYAN = [s for s in SECTOR3_LIST if "Григорьян" not in s]
+
+
+def test_is_sector3_head_requires_all_six_groups():
+    old_three = [s for s in SECTOR3_LIST if " - " in s and "Григорьян" not in s]
     assert len(old_three) == 3
     assert _user("supervisor", old_three).is_sector3_head is False
+    # Профиль руководителя со старыми 5 группами (до Григорьян) больше не
+    # считается руководителем — профиль нужно обновить на все 6.
+    assert len(SECTOR3_BEFORE_GRIGORYAN) == 5
+    assert _user("supervisor", SECTOR3_BEFORE_GRIGORYAN).is_sector3_head is False
     assert _user("supervisor", SECTOR3_LIST).is_sector3_head is True

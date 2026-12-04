@@ -12,6 +12,7 @@ import io
 import pandas as pd
 
 from app.services.excel_parsing import parse_weekly_rating_excel
+from app.services.group_naming import SECTOR_2_SUPERVISORS, SECTOR_3_SUPERVISORS
 
 FIO = "ФИО"
 STATUS = "Статус (уровень)"
@@ -153,6 +154,33 @@ def test_sector_label_stripped_and_typo_fixed_for_erokhina_group():
     ])
     employees = parse_weekly_rating_excel(raw)
     assert employees[0]["supervisor"] == "Супервайзер Ерохина Эльвира Евгеньевна"
+
+
+LATIN_C = "C"     # латинская C
+CYRILLIC_S = "С"   # кириллическая С — выглядят одинаково
+
+
+def test_sector_label_with_latin_c_is_stripped_and_group_lands_in_sector3():
+    # Реальный случай (файлы с 2026-11-30): "C3 Супервайзер - Григорьян ..." с
+    # ЛАТИНСКОЙ C — раньше метка не срезалась, группа оставалась с префиксом
+    # и не попадала в Сектор №3.
+    for letter in (LATIN_C, CYRILLIC_S):
+        raw = _build_excel_bytes([
+            _group_row(f"{letter}3 Супервайзер - Григорьян Дарья Сергеевна"),
+            _row("Сотрудник Первый"),
+        ])
+        supervisor = parse_weekly_rating_excel(raw)[0]["supervisor"]
+        assert supervisor == "Супервайзер - Григорьян Дарья Сергеевна"
+        assert supervisor in SECTOR_3_SUPERVISORS
+        assert supervisor not in SECTOR_2_SUPERVISORS
+
+
+def test_sector_label_strip_does_not_touch_other_names():
+    # Метка срезается только перед "Супер..."/"операторы"; "Сервисная супервайзер"
+    # и обычные имена на латинскую/кириллическую C не реагируют.
+    for name in ("С1 Сервисная супервайзер Ковтун Елизавета Юрьевна", "Супервайзер - Иванов И.И.", "Мышов Сергей"):
+        raw = _build_excel_bytes([_group_row(name), _row("Сотрудник Первый")])
+        assert parse_weekly_rating_excel(raw)[0]["supervisor"] == name
 
 
 def test_typo_fixed_even_without_sector_label():
