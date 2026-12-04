@@ -918,7 +918,7 @@ function renderGroupBlocks(container, rows, groupNames, opts){
     if(!groupRows.length) continue;
     any = true;
     const channel = groupRows[0].channel;
-    const isSector2 = SECTOR_2_SUPERVISORS.has(gname);
+    const isSector2 = SECTOR_2_SUPERVISORS.has(gname) && periodType !== "day"; // в дне ЛК — обычными колонками (справка)
     const mainRows = isSector2 ? groupRows.filter(r => !SECTOR_2_LK_WEIGHT_EXCEPTIONS_FIO.has(r.fio)) : groupRows;
     const hideFinalPay = opts.hideFinalPay && !supervisorSeesPay(gname);
     const commonArgs = [false, opts.showTier, channel === "inet" ? "Интернет" : "ТВ+Радио", false, opts.showDelta, hideFinalPay];
@@ -1172,7 +1172,7 @@ async function buildSupervisorViewer(){
         renderGroupBlocks(containerEl, currentRows, groupNamesToRender, { showTier: vType === "week", showDelta: true, hideFinalPay: !isSectorPairHead });
       } else {
         const soloSupervisor = profile.supervisor_names && profile.supervisor_names[0];
-        const isSector2 = SECTOR_2_SUPERVISORS.has(soloSupervisor);
+        const isSector2 = SECTOR_2_SUPERVISORS.has(soloSupervisor) && vType !== "day"; // в дне ЛК — обычными колонками (справка)
         const mainRows = isSector2 ? currentRows.filter(r => !SECTOR_2_LK_WEIGHT_EXCEPTIONS_FIO.has(r.fio)) : currentRows;
         const commonArgs = [false, vType === "week", null, false, true, !supervisorSeesPay(soloSupervisor)];
         containerEl.appendChild(buildDetailTable(mainRows, ...commonArgs, isSector2));
@@ -3280,13 +3280,14 @@ function renderGroups(){
     const channel = groupChannels[gname];
     const isRegionUK = rows[0] && rows[0].isRegionUK;
     const isSector2 = SECTOR_2_SUPERVISORS.has(gname);
-    const mainRows = isSector2 ? rows.filter(r => !SECTOR_2_LK_WEIGHT_EXCEPTIONS_FIO.has(r.fio)) : rows;
+    const lkSplit = isSector2 && periodType !== "day"; // в дне ЛК — обычными колонками (справка)
+    const mainRows = lkSplit ? rows.filter(r => !SECTOR_2_LK_WEIGHT_EXCEPTIONS_FIO.has(r.fio)) : rows;
     const commonArgs = [false, periodType === "week", channel === "inet" ? "Интернет" : "ТВ+Радио", false, true, undefined];
     const block = document.createElement("div");
     block.className = "group-block";
     block.innerHTML = `<div class="group-title">${displayGroupName(gname)}<span class="count">${rows.length} чел.</span>${isRegionUK ? '<span class="chan-tag">только 1 обращение + ЛК + время</span>' : `<span class="chan-tag">${channel==='inet'?'ИНТЕРНЕТ':'РАДИО+ТВ'}</span>`}${isSector2 ? '<span class="sector2-tag">Сектор №2</span>' : ''}</div>`;
-    block.appendChild(buildDetailTable(mainRows, ...commonArgs, isSector2));
-    if(isSector2) appendSector2LkExceptions(block, rows, commonArgs);
+    block.appendChild(buildDetailTable(mainRows, ...commonArgs, lkSplit));
+    if(lkSplit) appendSector2LkExceptions(block, rows, commonArgs);
     container.appendChild(block);
   }
   if(!container.children.length){
