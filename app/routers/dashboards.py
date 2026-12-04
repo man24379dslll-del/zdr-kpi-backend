@@ -23,6 +23,7 @@ from app.services.dashboards import (
 )
 from app.services.group_naming import restrict_to_sector_pair
 from app.services.sector_compare import build_sector_comparison
+from app.services.ratings_upload import period_type_of
 from app.services.sector_weights import lk_off_in_snapshot
 from app.supabase_client import as_service, as_user
 
@@ -142,8 +143,11 @@ async def get_sector_comparison(upload_id: str, user: CurrentUser = Depends(get_
     )
     upload = uploads[0] if uploads else {}
     result["period_label"] = upload.get("period_label")
-    # ЛК выключена у всех секторов периода (вес 0) — колонку ЛК не показываем
-    result["lk_hidden"] = lk_off_in_snapshot(upload.get("weights_snapshot"))
+    # ЛК выключена у всех секторов периода (вес 0) — в НЕДЕЛЕ колонку ЛК не
+    # показываем; в дневных периодах она видна (только для информации).
+    result["lk_hidden"] = (
+        lk_off_in_snapshot(upload.get("weights_snapshot")) and period_type_of(upload.get("period_label")) != "day"
+    )
     return result
 
 

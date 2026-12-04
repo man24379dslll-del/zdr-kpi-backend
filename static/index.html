@@ -2117,11 +2117,17 @@ async function fetchUploadWeightsInfo(uploadId){
 function isLkOffRows(rows){
   return !!rows && rows.length > 0 && rows.every(r => r.lkOff);
 }
+// ЛК скрыта (колонки не показываются) только в НЕДЕЛЬНОМ рейтинге. В дневных
+// периодах вес ЛК по-прежнему 0 (в баллы и места не входит), но показатели ЛК
+// видны — чисто для информации (по запросу заказчика 2026-12-07).
+function lkHiddenByWeight(weights){
+  return weights.lk === 0 && periodType !== "day";
+}
 // pool=true — общий список новичков (строки разных секторов считались по
 // стандартным весам): ЛК выключена, только если выключена во всех секторах.
 function markLkOff(rows, info, pool){
-  const allOff = [1, 2, 3].every(n => weightsOfSector(n, info).lk === 0);
-  rows.forEach(r => { r.lkOff = pool ? allOff : weightsOfSector(sectorOfSupervisor(r.supervisor), info).lk === 0; });
+  const allOff = [1, 2, 3].every(n => lkHiddenByWeight(weightsOfSector(n, info)));
+  rows.forEach(r => { r.lkOff = pool ? allOff : lkHiddenByWeight(weightsOfSector(sectorOfSupervisor(r.supervisor), info)); });
 }
 // Веса общего списка новичков: стандартные, ЛК — 0, если она выключена везде.
 function noviceWeights(info){
@@ -2270,7 +2276,7 @@ function computeMainRating(groups, prevCoeffMap, tierCoefficients){
     const lkActiveFn = e => !sector2ZeroesLk(g.supervisor, e.fio);
     const groupWeights = weightsOfSector(sectorOfSupervisor(g.supervisor));
     const scored = scoreSlice(g.employees, BOTH_CHANNELS, naFn, "c1_sum", true, active, lkActiveFn, forceLk1, g.isPeaks ? hasNoActivityPeaks : hasNoActivityMain, groupWeights);
-    out.push(...scored.map(e => ({...withGroupChannelFields(e, channel), supervisor: g.supervisor, isRegionUK: !!g.isRegionUK, isPeaks: !!g.isPeaks, lkOff: groupWeights.lk === 0})));
+    out.push(...scored.map(e => ({...withGroupChannelFields(e, channel), supervisor: g.supervisor, isRegionUK: !!g.isRegionUK, isPeaks: !!g.isPeaks, lkOff: lkHiddenByWeight(groupWeights)})));
   }
   if(periodType === "week"){
     assignTierCoefficients(out, tierCoefficients);
@@ -2484,7 +2490,7 @@ function computeGlobalNovices(groups){
   }
   const weights = noviceWeights();
   return scoreSlice(all, BOTH_CHANNELS, isNaNovice, "c1_sum", true, undefined, undefined, undefined, undefined, weights)
-    .map(e => ({ ...withGroupChannelFields(e, e.channel), lkOff: weights.lk === 0 }));
+    .map(e => ({ ...withGroupChannelFields(e, e.channel), lkOff: lkHiddenByWeight(weights) }));
 }
 
 // ---------- "Коэффициент" в "Рейтинг супервайзеров" (ПОКА ТОЛЬКО ОТОБРАЖЕНИЕ,
@@ -2639,7 +2645,7 @@ function rankSupervisorStats(groupStats, sectorSupervisors, weightsInfo){
   const channelOf = dual ? BOTH_CHANNELS : (e => ({sum:e.ch_sum, check:e.ch_check, conv:e.ch_conv, pc:e.ch_pc, cards:e.ch_cards}));
   const rows = scoreSlice(groupStats, channelOf, e => isSpecialSupervisor(e.supervisor), "c1_sum", false, active, undefined, undefined, undefined, weights);
   assignSupervisorCoefficients(rows);
-  rows.forEach(r => { r.lkOff = weights.lk === 0; });
+  rows.forEach(r => { r.lkOff = lkHiddenByWeight(weights); });
   return rows;
 }
 

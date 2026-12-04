@@ -299,3 +299,12 @@ def test_endpoint_hides_lk_only_when_it_is_off_in_every_sector_of_the_period(api
     assert get(_snapshot())["lk_hidden"] is False
     assert get(None)["lk_hidden"] is False                             # период до конструктора секторов — без снимка
     assert get({"1": "мусор"})["lk_hidden"] is False
+
+
+def test_endpoint_shows_lk_in_daily_period_even_when_weight_is_zero(api):
+    # ЛК с весом 0 в баллы не входит, но в дневных периодах показывается
+    # (информативно); в недельных — скрыта.
+    rows = [_row("А", G1, 100, radio=100, inet=50)]
+    get = lambda label: api(_user("admin"), FakeClient(rows, period_label=label, weights_snapshot=_snapshot((0, 0, 0)))).get("/dashboards/sectors", params={"upload_id": "u1"}).json()
+    assert get("2026-12-07")["lk_hidden"] is False
+    assert get("12-1")["lk_hidden"] is True
