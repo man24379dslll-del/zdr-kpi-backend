@@ -2120,14 +2120,30 @@ function isLkOffRows(rows){
 // ЛК скрыта (колонки не показываются) только в НЕДЕЛЬНОМ рейтинге. В дневных
 // периодах вес ЛК по-прежнему 0 (в баллы и места не входит), но показатели ЛК
 // видны — чисто для информации (по запросу заказчика 2026-12-07).
-function lkHiddenByWeight(weights){
-  return weights.lk === 0 && periodType !== "day";
+// sector — сектор группы: в дне ЛК видна на экране ТОЛЬКО у Сектора №2 (там
+// работают с ЛК), у Секторов №1 и №3 скрыта (2026-12-06). Без sector (общий
+// список новичков из разных секторов) — в дне видна. Справочная ЛК (вес 0)
+// показывается БЕЗ колонки "место" (lkInfo): в рейтинге она места не имеет.
+// В скачиваемые файлы ЛК не попадает никогда (EXPORT_LK_OFF).
+function lkHiddenByWeight(weights, sector){
+  if(weights.lk !== 0) return false;
+  if(periodType !== "day") return true;
+  return sector !== undefined && sector !== 2;
 }
+function lkFlags(weights, sector){
+  const lkOff = lkHiddenByWeight(weights, sector);
+  return { lkOff, lkInfo: weights.lk === 0 && !lkOff };
+}
+const EXPORT_LK_OFF = true;
 // pool=true — общий список новичков (строки разных секторов считались по
 // стандартным весам): ЛК выключена, только если выключена во всех секторах.
 function markLkOff(rows, info, pool){
   const allOff = [1, 2, 3].every(n => lkHiddenByWeight(weightsOfSector(n, info)));
-  rows.forEach(r => { r.lkOff = pool ? allOff : lkHiddenByWeight(weightsOfSector(sectorOfSupervisor(r.supervisor), info)); });
+  const allInfo = [1, 2, 3].every(n => weightsOfSector(n, info).lk === 0);
+  rows.forEach(r => {
+    const sector = sectorOfSupervisor(r.supervisor);
+    Object.assign(r, pool ? { lkOff: allOff, lkInfo: allInfo && !allOff } : lkFlags(weightsOfSector(sector, info), sector));
+  });
 }
 // Веса общего списка новичков: стандартные, ЛК — 0, если она выключена везде.
 function noviceWeights(info){
@@ -2276,7 +2292,7 @@ function computeMainRating(groups, prevCoeffMap, tierCoefficients){
     const lkActiveFn = e => !sector2ZeroesLk(g.supervisor, e.fio);
     const groupWeights = weightsOfSector(sectorOfSupervisor(g.supervisor));
     const scored = scoreSlice(g.employees, BOTH_CHANNELS, naFn, "c1_sum", true, active, lkActiveFn, forceLk1, g.isPeaks ? hasNoActivityPeaks : hasNoActivityMain, groupWeights);
-    out.push(...scored.map(e => ({...withGroupChannelFields(e, channel), supervisor: g.supervisor, isRegionUK: !!g.isRegionUK, isPeaks: !!g.isPeaks, lkOff: lkHiddenByWeight(groupWeights)})));
+    out.push(...scored.map(e => ({...withGroupChannelFields(e, channel), supervisor: g.supervisor, isRegionUK: !!g.isRegionUK, isPeaks: !!g.isPeaks, ...lkFlags(groupWeights, sectorOfSupervisor(g.supervisor))})));
   }
   if(periodType === "week"){
     assignTierCoefficients(out, tierCoefficients);
@@ -2490,7 +2506,7 @@ function computeGlobalNovices(groups){
   }
   const weights = noviceWeights();
   return scoreSlice(all, BOTH_CHANNELS, isNaNovice, "c1_sum", true, undefined, undefined, undefined, undefined, weights)
-    .map(e => ({ ...withGroupChannelFields(e, e.channel), lkOff: lkHiddenByWeight(weights) }));
+    .map(e => ({ ...withGroupChannelFields(e, e.channel), ...lkFlags(weights) }));
 }
 
 // ---------- "Коэффициент" в "Рейтинг супервайзеров" (ПОКА ТОЛЬКО ОТОБРАЖЕНИЕ,
@@ -2645,7 +2661,8 @@ function rankSupervisorStats(groupStats, sectorSupervisors, weightsInfo){
   const channelOf = dual ? BOTH_CHANNELS : (e => ({sum:e.ch_sum, check:e.ch_check, conv:e.ch_conv, pc:e.ch_pc, cards:e.ch_cards}));
   const rows = scoreSlice(groupStats, channelOf, e => isSpecialSupervisor(e.supervisor), "c1_sum", false, active, undefined, undefined, undefined, weights);
   assignSupervisorCoefficients(rows);
-  rows.forEach(r => { r.lkOff = lkHiddenByWeight(weights); });
+  const sector = sectorSupervisors === SECTOR_2_SUPERVISORS ? 2 : sectorSupervisors === SECTOR_3_SUPERVISORS ? 3 : 1;
+  rows.forEach(r => Object.assign(r, lkFlags(weights, sector)));
   return rows;
 }
 
@@ -3110,7 +3127,7 @@ function hasShortCalls(rows){
   return !!rows && rows.some(r => r.short_calls != null || r.short_calls_pct != null);
 }
 
-function detailTableHead(extraCol, showTier, channelLabel, showConvStatus, showDelta, hideFinalPay, hideLk, dual, short){
+function detailTableHead(extraCol, showTier, channelLabel, showConvStatus, showDelta, hideFinalPay, hideLk, dual, short, lkNoPlace){
   const chanSub = `<th>карточек</th><th>сумма</th><th>ср.чек</th><th>конв.</th><th>с контакта</th><th class="block-end">место</th>`;
   return `
     <thead>
@@ -3119,7 +3136,7 @@ function detailTableHead(extraCol, showTier, channelLabel, showConvStatus, showD
         <th class="col-status block-end" rowspan="2">Статус</th>
         ${extraCol ? `<th class="col-group block-end" rowspan="2">Группа</th>` : ``}
         <th colspan="6" class="block-end">1 обращение</th>
-        ${hideLk ? `` : `<th colspan="6" class="block-end">ЛК</th>`}
+        ${hideLk ? `` : `<th colspan="${lkNoPlace ? 5 : 6}" class="block-end">ЛК</th>`}
         ${dual
           ? `<th colspan="6" class="block-end">Радио+ТВ</th><th colspan="6" class="block-end">Интернет</th>`
           : `<th colspan="6" class="block-end">${channelLabel || "Радио+ТВ / Интернет"}</th>`}
@@ -3134,7 +3151,7 @@ function detailTableHead(extraCol, showTier, channelLabel, showConvStatus, showD
       </tr>
       <tr class="sub">
         <th>карточек</th><th>сумма</th><th>ср.чек</th><th>конв.</th><th>с контакта</th><th class="block-end">место</th>
-        ${hideLk ? `` : `<th>карточек</th><th>сумма</th><th>ср.чек</th><th>конв.</th><th>с контакта</th><th class="block-end">место</th>`}
+        ${hideLk ? `` : lkNoPlace ? `<th>карточек</th><th>сумма</th><th>ср.чек</th><th>конв.</th><th class="block-end">с контакта</th>` : `<th>карточек</th><th>сумма</th><th>ср.чек</th><th>конв.</th><th>с контакта</th><th class="block-end">место</th>`}
         ${dual ? chanSub + chanSub : chanSub}
         <th>чч:мм:сс</th><th class="block-end">место</th>
         <th>кол-во</th><th>%</th><th class="block-end">место</th>
@@ -3154,11 +3171,12 @@ function buildDetailTable(rows, showGroupCol, showTier, channelLabel, showConvSt
   const sorted = sortByPlace(rows);
   const dual = isDualRows(rows);
   const short = hasShortCalls(rows);
+  const lkNoPlace = !hideLk && rows.length > 0 && rows.every(r => r.lkInfo); // справочная ЛК — без места
   const wrap = document.createElement("div");
   wrap.className = "subtable-wrap";
   const table = document.createElement("table");
   table.className = "detail";
-  table.innerHTML = detailTableHead(showGroupCol, showTier, channelLabel, showConvStatus, showDelta, hideFinalPay, hideLk, dual, short) + `<tbody></tbody>`;
+  table.innerHTML = detailTableHead(showGroupCol, showTier, channelLabel, showConvStatus, showDelta, hideFinalPay, hideLk, dual, short, lkNoPlace) + `<tbody></tbody>`;
   const tbody = table.querySelector("tbody");
 
   const c1Map = gradientMap(rows, "c1_place");
@@ -3179,7 +3197,7 @@ function buildDetailTable(rows, showGroupCol, showTier, channelLabel, showConvSt
       <td class="col-status block-end">${r.status}</td>
       ${showGroupCol ? `<td class="col-group block-end">${displayGroupName(r.supervisor)}</td>` : ``}
       <td>${fmtCards(r.c1_cards)}</td><td>${fmt(r.c1_sum)}</td><td>${fmt(r.c1_check)}</td><td>${fmtPct(r.c1_conv)}</td><td>${fmt(r.c1_pc)}</td><td class="block-end">${rankBadge(r.c1_place, c1Map(r.c1_place))}</td>
-      ${hideLk ? `` : `<td>${fmtCards(r.lk_cards)}</td><td>${fmt(r.lk_sum)}</td><td>${fmt(r.lk_check)}</td><td>${fmtPct(r.lk_conv)}</td><td>${fmt(r.lk_pc)}</td><td class="block-end">${rankBadge(fmtPlace(r.lk_place), lkMap(r.lk_place))}</td>`}
+      ${hideLk ? `` : lkNoPlace ? `<td>${fmtCards(r.lk_cards)}</td><td>${fmt(r.lk_sum)}</td><td>${fmt(r.lk_check)}</td><td>${fmtPct(r.lk_conv)}</td><td class="block-end">${fmt(r.lk_pc)}</td>` : `<td>${fmtCards(r.lk_cards)}</td><td>${fmt(r.lk_sum)}</td><td>${fmt(r.lk_check)}</td><td>${fmtPct(r.lk_conv)}</td><td>${fmt(r.lk_pc)}</td><td class="block-end">${rankBadge(fmtPlace(r.lk_place), lkMap(r.lk_place))}</td>`}
       ${dual
         ? `<td>${fmtCards(r.radio_cards)}</td><td>${fmt(r.radio_sum)}</td><td>${fmt(r.radio_check)}</td><td>${fmtPct(r.radio_conv)}</td><td>${fmt(r.radio_pc)}</td><td class="block-end">${rankBadge(r.radio_place, radioMap(r.radio_place))}</td>
            <td>${fmtCards(r.inet_cards)}</td><td>${fmt(r.inet_sum)}</td><td>${fmt(r.inet_check)}</td><td>${fmtPct(r.inet_conv)}</td><td>${fmt(r.inet_pc)}</td><td class="block-end">${rankBadge(r.inet_place, inetMap(r.inet_place))}</td>`
@@ -3330,6 +3348,7 @@ function renderSector3Supervisors(){
 function renderSupervisorTable(container, sourceRows, opts){
   container.innerHTML = "";
   const lkOff = isLkOffRows(sourceRows); // ЛК выключена (вес 0) — колонок ЛК нет
+  const lkNoPlace = !lkOff && sourceRows.length > 0 && sourceRows.every(r => r.lkInfo); // справочная ЛК — без места
   const dual = isDualRows(sourceRows);   // Радио+ТВ и Интернет — отдельными блоками
   const sorted = sortByPlace(sourceRows);
   const wrap = document.createElement("div");
@@ -3343,7 +3362,7 @@ function renderSupervisorTable(container, sourceRows, opts){
         <th rowspan="2">Канал</th>
         <th rowspan="2" class="block-end">Оценено</th>
         <th colspan="6" class="block-end">1 обращение</th>
-        ${lkOff ? "" : `<th colspan="6" class="block-end">ЛК</th>`}
+        ${lkOff ? "" : `<th colspan="${lkNoPlace ? 5 : 6}" class="block-end">ЛК</th>`}
         ${dual ? `<th colspan="6" class="block-end">Радио+ТВ</th><th colspan="6" class="block-end">Интернет</th>` : `<th colspan="6" class="block-end">Радио+ТВ / Интернет</th>`}
         <th colspan="2" class="block-end">Время/контакт (без звонка)</th>
         <th colspan="2" class="block-end">% ошибок</th>
@@ -3353,7 +3372,7 @@ function renderSupervisorTable(container, sourceRows, opts){
       </tr>
       <tr class="sub">
         <th>карточек</th><th>сумма</th><th>ср.чек</th><th>конв.</th><th>с контакта</th><th class="block-end">место</th>
-        ${lkOff ? "" : `<th>карточек</th><th>сумма</th><th>ср.чек</th><th>конв.</th><th>с контакта</th><th class="block-end">место</th>`}
+        ${lkOff ? "" : lkNoPlace ? `<th>карточек</th><th>сумма</th><th>ср.чек</th><th>конв.</th><th class="block-end">с контакта</th>` : `<th>карточек</th><th>сумма</th><th>ср.чек</th><th>конв.</th><th>с контакта</th><th class="block-end">место</th>`}
         <th>карточек</th><th>сумма</th><th>ср.чек</th><th>конв.</th><th>с контакта</th><th class="block-end">место</th>
         ${dual ? `<th>карточек</th><th>сумма</th><th>ср.чек</th><th>конв.</th><th>с контакта</th><th class="block-end">место</th>` : ""}
         <th>чч:мм:сс</th><th class="block-end">место</th>
@@ -3380,7 +3399,7 @@ function renderSupervisorTable(container, sourceRows, opts){
       <td>${r.channel === "inet" ? "Интернет" : "Радио+ТВ"}</td>
       <td class="block-end">${r.n_evaluated}/${r.n_total}</td>
       <td>${fmtCards(r.c1_cards)}</td><td>${fmt(r.c1_sum)}</td><td>${fmt(r.c1_check)}</td><td>${fmtPct(r.c1_conv)}</td><td>${fmt(r.c1_pc)}</td><td class="block-end">${rankBadge(r.c1_place, c1Map(r.c1_place))}</td>
-      ${lkOff ? "" : `<td>${fmtCards(r.lk_cards)}</td><td>${fmt(r.lk_sum)}</td><td>${fmt(r.lk_check)}</td><td>${fmtPct(r.lk_conv)}</td><td>${fmt(r.lk_pc)}</td><td class="block-end">${rankBadge(fmtPlace(r.lk_place), lkMap(r.lk_place))}</td>`}
+      ${lkOff ? "" : lkNoPlace ? `<td>${fmtCards(r.lk_cards)}</td><td>${fmt(r.lk_sum)}</td><td>${fmt(r.lk_check)}</td><td>${fmtPct(r.lk_conv)}</td><td class="block-end">${fmt(r.lk_pc)}</td>` : `<td>${fmtCards(r.lk_cards)}</td><td>${fmt(r.lk_sum)}</td><td>${fmt(r.lk_check)}</td><td>${fmtPct(r.lk_conv)}</td><td>${fmt(r.lk_pc)}</td><td class="block-end">${rankBadge(fmtPlace(r.lk_place), lkMap(r.lk_place))}</td>`}
       ${dual ? `<td>${fmtCards(r.radio_cards)}</td><td>${fmt(r.radio_sum)}</td><td>${fmt(r.radio_check)}</td><td>${fmtPct(r.radio_conv)}</td><td>${fmt(r.radio_pc)}</td><td class="block-end">${rankBadge(r.radio_place, radioMap(r.radio_place))}</td><td>${fmtCards(r.inet_cards)}</td><td>${fmt(r.inet_sum)}</td><td>${fmt(r.inet_check)}</td><td>${fmtPct(r.inet_conv)}</td><td>${fmt(r.inet_pc)}</td><td class="block-end">${rankBadge(r.inet_place, inetMap(r.inet_place))}</td>` : `<td>${fmtCards(r.ch_cards)}</td><td>${fmt(r.ch_sum)}</td><td>${fmt(r.ch_check)}</td><td>${fmtPct(r.ch_conv)}</td><td>${fmt(r.ch_pc)}</td><td class="block-end">${rankBadge(r.ch_place, chMap(r.ch_place))}</td>`}
       <td>${fmtTime(r.time)}</td><td class="block-end">${rankBadge(r.time_place, timeMap(r.time_place))}</td>
       <td>${fmtPct(r.errors_pct)}</td><td class="block-end">${rankBadge(r.errors_place, errMap(r.errors_place))}</td>
@@ -3404,7 +3423,7 @@ function renderSupervisorTable(container, sourceRows, opts){
     <td></td>
     <td class="block-end">${totalSum("n_evaluated")}/${totalSum("n_total")}</td>
     <td>${totalSum("c1_cards")}</td><td>${fmt(totalSum("c1_sum"))}</td><td></td><td></td><td></td><td class="block-end"></td>
-    ${lkOff ? "" : `<td>${totalSum("lk_cards")}</td><td>${fmt(totalSum("lk_sum"))}</td><td></td><td></td><td></td><td class="block-end"></td>`}
+    ${lkOff ? "" : lkNoPlace ? `<td>${totalSum("lk_cards")}</td><td>${fmt(totalSum("lk_sum"))}</td><td></td><td></td><td class="block-end"></td>` : `<td>${totalSum("lk_cards")}</td><td>${fmt(totalSum("lk_sum"))}</td><td></td><td></td><td></td><td class="block-end"></td>`}
     ${dual ? `<td>${totalSum("radio_cards")}</td><td>${fmt(totalSum("radio_sum"))}</td><td></td><td></td><td></td><td class="block-end"></td><td>${totalSum("inet_cards")}</td><td>${fmt(totalSum("inet_sum"))}</td><td></td><td></td><td></td><td class="block-end"></td>` : `<td>${totalSum("ch_cards")}</td><td>${fmt(totalSum("ch_sum"))}</td><td></td><td></td><td></td><td class="block-end"></td>`}
     <td></td><td class="block-end"></td>
     <td></td><td class="block-end"></td>
@@ -5438,7 +5457,7 @@ function categoryHeaderMerges(baseRow, totalCols, dual, lkOff, short){
 function buildExportSheet(rows, withConvStatus){
   const sorted = sortByPlace(rows);
   const dual = isDualRows(rows);
-  const lkOff = isLkOffRows(rows);
+  const lkOff = EXPORT_LK_OFF;
   const short = hasShortCalls(rows);
   const { rowA, rowB, totalCols } = categoryHeaderRows(["ФИО","Статус","Группа"], false, dual, undefined, lkOff, short);
   const finalCols = withConvStatus ? totalCols + 1 : totalCols;
@@ -5484,7 +5503,7 @@ function buildGroupedMainSheet(sourceRows, opts){
   // недели, r.salaryCoeffFromPrev) уходит в формат ячейки — applyCoefFormats.
   const salaryCoeffUsedCell = r => r.salaryCoeffUsed == null ? "" : r.salaryCoeffUsed;
   const dual = isDualRows(sourceRows);
-  const lkOff = isLkOffRows(sourceRows);
+  const lkOff = EXPORT_LK_OFF;
   const short = hasShortCalls(sourceRows);
   const rowFn = r => withTier
     ? [...rowToArray(r, dual, lkOff, short), r.tier ?? "", r.coefficient ?? "", salaryCoeffUsedCell(r), r.work_hours ?? "", r.shift_count ?? "",
@@ -5528,7 +5547,7 @@ function buildGroupedMainSheet(sourceRows, opts){
 }
 
 function buildSupervisorExportSheet(rows){
-  const lkOff = isLkOffRows(rows);
+  const lkOff = EXPORT_LK_OFF;
   const dual = isDualRows(rows); // Радио+ТВ и Интернет — отдельными блоками
   const { rowA, rowB, totalCols } = categoryHeaderRows(["Супервайзер","Канал","Оценено/Всего"], false, dual, undefined, lkOff);
   // "Коэффициент" — локальная, единственная для этого листа колонка (пока
