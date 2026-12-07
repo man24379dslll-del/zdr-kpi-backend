@@ -774,7 +774,7 @@ function onLoggedIn(){
       // (POST /ratings/save-computed), а видят они после этого только свой
       // сектор. Ставка зафиксирована (100 ₽/ч) — как у админа, чтобы
       // нечаянно введённая другая ставка не испортила ЗП всей компании.
-      // Сектор №2 считается по своей ставке (125/250 ₽/ч, см. hourlyRateFor).
+      // Сектор №2 на ЛК — 250 ₽/ч, остальные по общей ставке (см. hourlyRateFor).
       $("adminOnlyPanel1").style.display = "block";
       $("sectorUploadHint").style.display = "block";
       $("monthlyBaseRate").value = SECTOR_UPLOAD_MONTHLY_BASE_RATE;
@@ -2436,16 +2436,16 @@ async function fetchTierCoefficients(){
 // коэффициент. Для всех остальных групп (включая "Регион УК") —
 // формула как обычно.
 const INET_SALARY_FACTOR = 1.2;
-// Сектор №2 — своя ставка за час (по прямому запросу заказчика 2026-11-30),
-// не зависит от полей "База ставки"/"Норма часов" и от того, кто загружает
-// файл: на прямых 125 ₽/ч, на ЛК 250 ₽/ч. "На ЛК" — "ЛК" отдельным словом
-// в ФИО ("ЗДР ЛК Ремизов А. Г."). Точный перенос app/services/salary.py::hourly_rate_for.
-const SECTOR_2_HOURLY_RATE_DIRECT = 125;
+// Сотрудники Сектора №2 "на ЛК" — фиксированная ставка 250 ₽/ч (по прямому
+// запросу заказчика 2026-11-30), не зависит от полей "База ставки"/"Норма
+// часов". "На ЛК" — "ЛК" отдельным словом в ФИО ("ЗДР ЛК Ремизов А. Г.").
+// Остальной Сектор №2 (прямые) — общая ставка из формы, как у всех (с
+// 2026-12-07). Точный перенос app/services/salary.py::hourly_rate_for.
 const SECTOR_2_HOURLY_RATE_LK = 250;
 const LK_FIO_RE = /(^|\s)ЛК(?=\s|$)/;
 function hourlyRateFor(r, defaultRate){
   if(!SECTOR_2_SUPERVISORS.has(r.supervisor)) return defaultRate;
-  return LK_FIO_RE.test(r.fio || "") ? SECTOR_2_HOURLY_RATE_LK : SECTOR_2_HOURLY_RATE_DIRECT;
+  return LK_FIO_RE.test(r.fio || "") ? SECTOR_2_HOURLY_RATE_LK : defaultRate;
 }
 function currentHoursNorm(){
   return parseFloat($("hoursNorm").value) || 160;

@@ -228,16 +228,16 @@ def test_inet_factor_does_not_apply_to_peaks_groups():
     assert results[0].salary == (100 + 50) * 1.4
 
 
-# --- Сектор №2: своя ставка за час (125 на прямых, 250 на ЛК), с 2026-11-30 ---
+# --- Сектор №2: на ЛК фиксированная ставка 250 ₽/ч; прямые — по общей ставке (с 2026-12-07) ---
 
 S2_GROUP = "Супервайзер - Болотов Дмитрий Александрович"
 
 
-def test_sector2_direct_uses_125_per_hour_regardless_of_form_rate():
-    # Форма 16000/160 = 100 ₽/ч (загрузка руководителем сектора) — у Сектора 2 всё равно 125.
+def test_sector2_direct_uses_the_common_form_rate():
+    # Прямые Сектора 2 — как все: ставка из формы (здесь 20000/184 = 108.70 ₽/ч).
     results = [_score("ЗДР Иванов И. И.", work_hours=40, bonus075=100, bonus2=50, supervisor=S2_GROUP)]
-    assign_salary(results, {"ЗДР Иванов И. И.": 1.1}, hours_norm=160, monthly_base_rate=16000)
-    assert results[0].salary == 125 * 40 + (100 + 50) * 1.1
+    assign_salary(results, {"ЗДР Иванов И. И.": 1.1}, hours_norm=184, monthly_base_rate=20000)
+    assert abs(results[0].salary - ((20000 / 184) * 40 + (100 + 50) * 1.1)) < 1e-9
 
 
 def test_sector2_lk_uses_250_per_hour():
@@ -261,6 +261,6 @@ def test_lk_in_fio_outside_sector2_keeps_form_rate():
 def test_lk_marker_must_be_a_separate_word():
     from app.services.salary import hourly_rate_for
     assert hourly_rate_for(S2_GROUP, "ЗДР ЛК Ремизов А. Г.", 100) == 250
-    assert hourly_rate_for(S2_GROUP, "ЗДР Лкова А. А.", 100) == 125  # "Лк" внутри фамилии — не ЛК
-    assert hourly_rate_for(S2_GROUP, "ЗДР ЛКонина А. А.", 100) == 125
+    assert hourly_rate_for(S2_GROUP, "ЗДР Лкова А. А.", 100) == 100  # "Лк" внутри фамилии — не ЛК
+    assert hourly_rate_for(S2_GROUP, "ЗДР ЛКонина А. А.", 100) == 100
     assert hourly_rate_for(None, "ЗДР ЛК Ремизов А. Г.", 100) == 100
