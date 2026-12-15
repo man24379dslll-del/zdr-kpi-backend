@@ -264,3 +264,23 @@ def test_lk_marker_must_be_a_separate_word():
     assert hourly_rate_for(S2_GROUP, "ЗДР Лкова А. А.", 100) == 100  # "Лк" внутри фамилии — не ЛК
     assert hourly_rate_for(S2_GROUP, "ЗДР ЛКонина А. А.", 100) == 100
     assert hourly_rate_for(None, "ЗДР ЛК Ремизов А. Г.", 100) == 100
+
+
+# --- "Мышов Сергей" (увеличители отдельной группой): без часовой ставки, с 2026-12-15 ---
+
+def test_mishov_group_has_no_hourly_rate_only_bonuses_times_coefficient():
+    results = [_score("Увеличители 2 Габдрашитов Ф.", work_hours=40, bonus075=89, bonus2=0, supervisor="Мышов Сергей")]
+    assign_salary(results, {"Увеличители 2 Габдрашитов Ф.": 1.1}, hours_norm=184, monthly_base_rate=20000)
+    assert abs(results[0].salary - 89 * 1.1) < 1e-9
+
+
+def test_mishov_group_without_work_hours_still_gets_bonus_salary_and_no_inet_markup():
+    results = [_inet("Увеличители 1 Тестов Т.", work_hours=None, bonus075=100, bonus2=50, supervisor="Мышов Сергей")]
+    assign_salary(results, {}, hours_norm=184, monthly_base_rate=20000)
+    assert results[0].salary == 150  # work_hours не нужны, надбавка Интернета (×1.2) не применяется
+
+
+def test_other_groups_keep_hourly_rate():
+    results = [_score("ЗДР Иванов И. И.", work_hours=40, bonus075=100, supervisor="Супервайзер - Иванов И.И.")]
+    assign_salary(results, {}, hours_norm=160, monthly_base_rate=16000)
+    assert results[0].salary == 100 * 40 + 100

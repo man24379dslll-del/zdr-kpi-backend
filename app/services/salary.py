@@ -75,7 +75,7 @@ from __future__ import annotations
 
 import re
 
-from app.services.group_naming import PEAKS_GROUP_RE, SECTOR_2_SUPERVISORS
+from app.services.group_naming import NO_HOURLY_RATE_GROUPS, PEAKS_GROUP_RE, SECTOR_2_SUPERVISORS
 from app.services.rating_engine import EmployeeScore
 
 DEFAULT_MONTHLY_BASE_RATE = 40000
@@ -127,10 +127,11 @@ def assign_salary(
         coefficient = _resolve_coefficient(r, prev_coefficient_by_fio)
 
         supervisor = r.raw.get("supervisor")
-        if supervisor and PEAKS_GROUP_RE.search(supervisor):
-            # "ПП"/"Увеличители" (бывшая общая "Выходы на Пики"): часовой
-            # ставки нет вообще, work_hours не участвует и не проверяется —
-            # только бонусы × коэффициент.
+        if supervisor and (PEAKS_GROUP_RE.search(supervisor) or supervisor in NO_HOURLY_RATE_GROUPS):
+            # "ПП"/"Увеличители" (бывшая общая "Выходы на Пики") и отдельные
+            # группы увеличителей (NO_HOURLY_RATE_GROUPS): часовой ставки нет
+            # вообще, work_hours не участвует и не проверяется — только
+            # бонусы × коэффициент.
             r.salary = (bonus075 + bonus2) * coefficient
             continue
 
